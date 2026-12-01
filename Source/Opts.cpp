@@ -19,11 +19,16 @@
 #include "Opts.h"
 
 #include <format>
+#include <iostream>
 #include <numeric>
 
 #include <QLocale>
 
-#include <magic_enum.hpp>
+#if __has_include(<magic_enum/magic_enum.hpp>)
+    #include <magic_enum/magic_enum.hpp>
+#else
+    #include <magic_enum.hpp>
+#endif
 
 #include <Config.h>
 #include "Error.h"
@@ -77,7 +82,7 @@ const LaunchOpts &LaunchOptsManager::Parse(int argc, char *argv[])
 
         return _opts;
     }
-    catch (cxxopts::OptionException &exception) {
+    catch (const std::exception &exception) {
         FatalError(std::format("Parse options failed.\n\n{}", exception.what()), false);
         std::exit(1);
     }

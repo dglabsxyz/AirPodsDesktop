@@ -72,7 +72,7 @@ old build after an apparently successful install.
 
 ## Optional Code-Signing Secrets
 
-Qt 6.8.3 is installed from the public package feed and does not require Qt account credentials.
+Qt 6.12.1 is installed from the public package feed and does not require Qt account credentials.
 When both code-signing secrets below are configured, the workflow signs the installer before creating
 the bridge alias. Calculate checksums from the completed draft assets:
 

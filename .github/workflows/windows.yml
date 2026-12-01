@@ -29,7 +29,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           submodules: recursive
 
@@ -59,17 +59,22 @@ jobs:
 
           "version=$version" >> $env:GITHUB_OUTPUT
 
-      - name: Install Qt 6.8.3
-        uses: jurplel/install-qt-action@v4
+      - name: Install Qt 6.12.1
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
         with:
-          version: '6.8.3'
+          version: '6.12.1'
           arch: win64_msvc2022_64
           modules: qtmultimedia
           cache: true
+          # aqtinstall 3.3.0 cannot read the Qt 6.11+ package feed; this commit can.
+          aqtsource: git+https://github.com/miurahr/aqtinstall.git@4c759852b1108cc801d8e24979136b895b5155d4
 
       - name: Clone and bootstrap vcpkg
         run: |
+          # Keep the vcpkg tool and ports on the commit that vcpkg.json names as its baseline.
+          $baseline = (Get-Content vcpkg.json -Raw | ConvertFrom-Json).'builtin-baseline'
           git clone https://github.com/microsoft/vcpkg.git Build/vcpkg
+          git -C Build/vcpkg checkout --quiet $baseline
           & Build/vcpkg/bootstrap-vcpkg.bat -disableMetrics
 
       - name: Configure
@@ -90,6 +95,20 @@ jobs:
 
       - name: Test
         run: |
+          # Load Qt plugins only from the deployed runtime beside the executables, so the tests
+          # exercise exactly what ships: the native Windows media backend, without FFmpeg.
+          $env:QT_PLUGIN_PATH = ''
+          if (Get-ChildItem Build/Release/Binary -Recurse -Include 'ffmpegmediaplugin*.dll', 'avcodec-*.dll') {
+            throw 'The deployed runtime still contains FFmpeg.'
+          }
+          $animationLog = Join-Path $env:RUNNER_TEMP 'AnimationViewTests.txt'
+          & Build/Release/Binary/AnimationViewTests.exe -o "$animationLog,txt"
+          $animationExitCode = $LASTEXITCODE
+          Get-Content -LiteralPath $animationLog | Select-Object -Last 40
+          if ($animationExitCode -ne 0) {
+            throw "AnimationViewTests failed with exit code $animationExitCode."
+          }
+
           $uiLog = Join-Path $env:RUNNER_TEMP 'UiRenderingTests.txt'
           & Build/Release/Binary/UiRenderingTests.exe -o "$uiLog,txt"
           $uiExitCode = $LASTEXITCODE
@@ -138,7 +157,7 @@ jobs:
             'platforms/qwindows.dll',
             'iconengines/qsvgicon.dll',
             'imageformats/qsvg.dll',
-            'multimedia/ffmpegmediaplugin.dll'
+            'multimedia/windowsmediaplugin.dll'
           )
           foreach ($relativePath in $requiredRuntimeFiles) {
             if (-not (Test-Path -LiteralPath (Join-Path $portableSource $relativePath))) {
@@ -146,7 +165,7 @@ jobs:
             }
           }
           $forbiddenPackagePattern =
-            '(?i)((^|[\\/])[^\\/]*(test|mock|simulat(?:or|ion)|fixture|harness|validation)[^\\/]*($|[\\/])|(^|[\\/])[^\\/]+\.(pdb|ilk|lib|exp)$)'
+            '(?i)((^|[\\/])[^\\/]*(test|mock|simulat(?:or|ion)|fixture|harness|validation)[^\\/]*($|[\\/])|(^|[\\/])[^\\/]+\.(pdb|ilk|lib|exp)$|(^|[\\/])(ffmpegmediaplugin|avcodec-|avformat-|avutil-|swresample-|swscale-)[^\\/]*$)'
           $forbiddenPackageEntries = Get-ChildItem -LiteralPath $portableSource -Recurse -Force |
             ForEach-Object {
               [IO.Path]::GetRelativePath($portableSource, $_.FullName)
@@ -266,7 +285,7 @@ jobs:
           }
 
       - name: Upload build artifacts
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: AirPodsDesktop-${{ steps.version.outputs.version }}-${{ github.sha }}
           path: dist/*
@@ -282,7 +301,7 @@ jobs:
 
     steps:
       - name: Download release assets
-        uses: actions/download-artifact@v5
+        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
         with:
           name: AirPodsDesktop-${{ needs.build.outputs.version }}-${{ github.sha }}
           path: dist
@@ -290,13 +309,16 @@ jobs:
       - name: Create draft GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.build.outputs.version }}
+          REPOSITORY: ${{ github.repository }}
         run: >-
-          gh release create "${{ github.ref_name }}"
-          "dist/AirPodsDesktop-${{ needs.build.outputs.version }}-win64.exe"
-          "dist/AirPodsDesktop-${{ needs.build.outputs.version }}-win64-portable.zip"
-          "dist/AirPodsDesktop-${{ needs.build.outputs.version }}-win32-bridge.exe"
-          --repo "${{ github.repository }}"
+          gh release create "$TAG"
+          "dist/AirPodsDesktop-$VERSION-win64.exe"
+          "dist/AirPodsDesktop-$VERSION-win64-portable.zip"
+          "dist/AirPodsDesktop-$VERSION-win32-bridge.exe"
+          --repo "$REPOSITORY"
           --draft
           --verify-tag
           --generate-notes
-          --title "AirPodsDesktop ${{ github.ref_name }}"
+          --title "AirPodsDesktop $TAG"

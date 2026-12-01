@@ -210,9 +210,12 @@ endif()
 
 # cpr
 #
-find_package(cpr 1.7.2 CONFIG)
+find_package(cpr CONFIG)
 if (cpr_FOUND)
     message("Found 'cpr' (${cpr_VERSION}).")
+elseif (DEFINED VCPKG_TOOLCHAIN)
+    # Never fall back silently: the pinned fallback below bundles a much older curl.
+    message(FATAL_ERROR "vcpkg is in use but did not provide 'cpr'.")
 else()
     set(CPR_BUILD_TESTS OFF)
     set(CPR_BUILD_TESTS_SSL OFF)
@@ -604,6 +607,9 @@ if (MSVC)
             COMMAND $<TARGET_FILE:Qt6::windeployqt>
                     --no-compiler-runtime
                     "${APD_BINARY_OUT_DIR}/${PROJECT_NAME}.exe"
+            COMMAND ${CMAKE_COMMAND}
+                    "-DAPD_RUNTIME_DIR=${APD_BINARY_OUT_DIR}"
+                    -P "${CMAKE_CURRENT_SOURCE_DIR}/CMake/RemoveFFmpegRuntime.cmake"
             COMMENT "Deploying Qt..."
         )
         foreach(runtime_library IN LISTS CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS)
