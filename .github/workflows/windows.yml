@@ -95,6 +95,20 @@ jobs:
 
       - name: Test
         run: |
+          # Load Qt plugins only from the deployed runtime beside the executables, so the tests
+          # exercise exactly what ships: the native Windows media backend, without FFmpeg.
+          $env:QT_PLUGIN_PATH = ''
+          if (Get-ChildItem Build/Release/Binary -Recurse -Include 'ffmpegmediaplugin*.dll', 'avcodec-*.dll') {
+            throw 'The deployed runtime still contains FFmpeg.'
+          }
+          $animationLog = Join-Path $env:RUNNER_TEMP 'AnimationViewTests.txt'
+          & Build/Release/Binary/AnimationViewTests.exe -o "$animationLog,txt"
+          $animationExitCode = $LASTEXITCODE
+          Get-Content -LiteralPath $animationLog | Select-Object -Last 40
+          if ($animationExitCode -ne 0) {
+            throw "AnimationViewTests failed with exit code $animationExitCode."
+          }
+
           $uiLog = Join-Path $env:RUNNER_TEMP 'UiRenderingTests.txt'
           & Build/Release/Binary/UiRenderingTests.exe -o "$uiLog,txt"
           $uiExitCode = $LASTEXITCODE
@@ -105,14 +119,6 @@ jobs:
           ctest --test-dir Build/Release -C $env:BUILD_TYPE `
             --exclude-regex '^UiRenderingTests$' `
             --output-on-failure
-
-      - name: Probe the native Windows media backend
-        continue-on-error: true
-        env:
-          QT_MEDIA_BACKEND: windows
-        run: |
-          & Build/Release/Binary/AnimationViewTests.exe
-          "AnimationViewTests with QT_MEDIA_BACKEND=windows exited with $LASTEXITCODE"
 
       - name: Package release assets
         env:
@@ -151,7 +157,7 @@ jobs:
             'platforms/qwindows.dll',
             'iconengines/qsvgicon.dll',
             'imageformats/qsvg.dll',
-            'multimedia/ffmpegmediaplugin.dll'
+            'multimedia/windowsmediaplugin.dll'
           )
           foreach ($relativePath in $requiredRuntimeFiles) {
             if (-not (Test-Path -LiteralPath (Join-Path $portableSource $relativePath))) {
@@ -159,7 +165,7 @@ jobs:
             }
           }
           $forbiddenPackagePattern =
-            '(?i)((^|[\\/])[^\\/]*(test|mock|simulat(?:or|ion)|fixture|harness|validation)[^\\/]*($|[\\/])|(^|[\\/])[^\\/]+\.(pdb|ilk|lib|exp)$)'
+            '(?i)((^|[\\/])[^\\/]*(test|mock|simulat(?:or|ion)|fixture|harness|validation)[^\\/]*($|[\\/])|(^|[\\/])[^\\/]+\.(pdb|ilk|lib|exp)$|(^|[\\/])(ffmpegmediaplugin|avcodec-|avformat-|avutil-|swresample-|swscale-)[^\\/]*$)'
           $forbiddenPackageEntries = Get-ChildItem -LiteralPath $portableSource -Recurse -Force |
             ForEach-Object {
               [IO.Path]::GetRelativePath($portableSource, $_.FullName)
