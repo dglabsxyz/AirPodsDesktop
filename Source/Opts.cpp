@@ -19,6 +19,7 @@
 #include "Opts.h"
 
 #include <format>
+#include <iostream>
 #include <numeric>
 
 #include <QLocale>
